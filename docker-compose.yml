@@ -9,9 +9,16 @@ services:
       platforms:
         - linux/amd64
     image: foxweb/qr-logger:latest
+    restart: unless-stopped
+    init: true
     tty: true
     stdin_open: true
     command: bundle exec puma -C config/puma.rb config.ru
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - 9292:9292
     volumes:
@@ -71,6 +78,11 @@ services:
       - jit=off
     volumes:
       - pgdata:/var/lib/postgresql/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: ${DB_USERNAME:-qrlogger}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-qrlogger}

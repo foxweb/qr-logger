@@ -2,16 +2,45 @@
 
 require 'sequel'
 
-# Database connection with error handling
-begin
-  # Small pool: single Puma thread + low-memory Postgres (see docker-compose db command).
-  DB = Sequel.connect(DB_URL, max_connections: Integer(ENV.fetch('DB_POOL_SIZE', 2)))
-  DB.extension :pg_inet
-  LOGGER.info "QR Logger v#{VERSION} - Database connected successfully to #{DB_URL.gsub(/:[^:@]+@/, ':***@')}"
-rescue Sequel::DatabaseConnectionError => e
-  LOGGER.error "Failed to connect to database: #{e.message}"
-  raise
+# Small pool: single Puma thread + low-memory Postgres (see docker-compose db command).
+# Retry at boot so a host reboot can start the app before Postgres is ready.
+# Keepalives and connection_validator drop sockets that went stale after days idle,
+# instead of blocking the only Puma thread until the kernel TCP timeout.
+def connect_database
+  retries = Integer(ENV.fetch('DB_CONNECT_RETRIES', 30))
+  delay = Integer(ENV.fetch('DB_CONNECT_RETRY_DELAY', 2))
+  attempt = 0
+
+  begin
+    attempt += 1
+    db = Sequel.connect(
+      DB_URL,
+      max_connections: Integer(ENV.fetch('DB_POOL_SIZE', 2)),
+      pool_timeout: Integer(ENV.fetch('DB_POOL_TIMEOUT', 5)),
+      connect_timeout: Integer(ENV.fetch('DB_CONNECT_TIMEOUT', 5)),
+      keepalives: 1,
+      keepalives_idle: 30,
+      keepalives_interval: 10,
+      keepalives_count: 3
+    )
+    db.extension :pg_inet
+    db.extension :connection_validator
+    db.pool.connection_validation_timeout = Integer(ENV.fetch('DB_VALIDATION_TIMEOUT', 60))
+    db
+  rescue Sequel::DatabaseConnectionError => e
+    if attempt < retries
+      LOGGER.error "Failed to connect to database (attempt #{attempt}/#{retries}): #{e.message}"
+      sleep delay
+      retry
+    end
+
+    LOGGER.error "Failed to connect to database: #{e.message}"
+    raise
+  end
 end
+
+DB = connect_database
+LOGGER.info "QR Logger v#{VERSION} - Database connected successfully to #{DB_URL.gsub(/:[^:@]+@/, ':***@')}"
 
 # Create hits table if not exists
 unless DB.table_exists?(:hits)

@@ -10,6 +10,11 @@ module TelegramNotify
   module_function
 
   MAX_MESSAGE_CHARS = 3500
+  MAX_QUEUED = 20
+
+  @mutex = Mutex.new
+  @queue = Queue.new
+  @worker = nil
 
   def enabled?
     t = ENV['TELEGRAM_BOT_TOKEN']
@@ -29,12 +34,32 @@ module TelegramNotify
   end
 
   # Fire-and-forget variant so web response is not blocked by network I/O.
+  # One long-lived worker, not a thread per hit: a stuck Telegram call cannot
+  # pile up threads until the process is OOM-killed.
   def notify_hit_async(ip:, user_agent:, referer:, host:, url:)
     return unless enabled?
 
-    Thread.new do
-      Thread.current.report_on_exception = false
-      notify_hit(ip: ip, user_agent: user_agent, referer: referer, host: host, url: url)
+    ensure_worker
+    if @queue.size >= MAX_QUEUED
+      LOGGER.warn "Telegram notify dropped: #{MAX_QUEUED} messages already queued"
+      return
+    end
+
+    @queue << { ip: ip, user_agent: user_agent, referer: referer, host: host, url: url }
+  end
+
+  def ensure_worker
+    return if @worker&.alive?
+
+    @mutex.synchronize do
+      return if @worker&.alive?
+
+      @worker = Thread.new do
+        Thread.current.report_on_exception = false
+        loop do
+          notify_hit(**@queue.pop)
+        end
+      end
     end
   end
 
