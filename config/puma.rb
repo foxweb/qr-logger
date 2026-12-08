@@ -9,6 +9,7 @@ threads min_t, max_t
 
 workers Integer(ENV.fetch('WEB_CONCURRENCY', 0))
 
-port Integer(ENV.fetch('PORT', 9292))
+# Puma 8 listens on IPv6 by default. Docker publishes the port over IPv4.
+port Integer(ENV.fetch('PORT', 9292)), '0.0.0.0'
 
 environment ENV.fetch('RACK_ENV', 'production')

@@ -2,7 +2,7 @@
 
 Simple rack application for logging IP and useragent into PostgreSQL table with rate limiting and security features.
 
-**Version 2.3.0** | **Ruby 4.0.2** | **Bundler 4.0.6** | **Rack 3.2** | **PostgreSQL 17**
+**Version 2.3.0** | **Ruby 4.0.10** | **Bundler 4.1.1** | **Rack 3.2** | **PostgreSQL 17**
 
 ## Features
 
